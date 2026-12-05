@@ -1,7 +1,10 @@
 """Unit tests for StudyGhost engines."""
 
+import sqlite3
+import zipfile
 import pytest
 from pathlib import Path
+from studyghost.cli import main as cli_main
 from studyghost.cheatsheet import CheatSheetEngine
 from studyghost.mcq_gen import MCQGenerator
 from studyghost.flashcards import FlashcardEngine
@@ -48,3 +51,59 @@ def test_parser_plaintext(tmp_path):
     test_file.write_text("Binary search is an efficient search algorithm with O(log n) time complexity.", encoding="utf-8")
     extracted = LectureParser.extract_text(test_file)
     assert "Binary search" in extracted
+
+
+def test_sm2_schedule_and_valid_apkg_export(tmp_path: Path):
+    step1 = FlashcardEngine.compute_sm2(quality=4, repetitions=0, interval_days=1, ease_factor=2.5)
+    step2 = FlashcardEngine.compute_sm2(
+        quality=5,
+        repetitions=int(step1["repetitions"]),
+        interval_days=int(step1["interval_days"]),
+        ease_factor=float(step1["ease_factor"]),
+    )
+    assert step1["interval_days"] == 1
+    assert step2["interval_days"] == 6
+    assert float(step2["ease_factor"]) > 2.5
+
+    cards = FlashcardEngine.generate(SAMPLE_TEXT, max_cards=4)
+    tsv_sm2 = FlashcardEngine.to_tsv(cards, include_sm2=True)
+    assert "ivl:" in tsv_sm2 and "due:" in tsv_sm2
+
+    apkg_path = FlashcardEngine.to_apkg(cards, tmp_path / "dbms.apkg", deck_name="DBMS Finals")
+    assert apkg_path.exists()
+    with zipfile.ZipFile(apkg_path, "r") as zf:
+        assert "collection.anki2" in zf.namelist()
+        assert "media" in zf.namelist()
+        zf.extract("collection.anki2", tmp_path)
+
+    conn = sqlite3.connect(tmp_path / "collection.anki2")
+    try:
+        notes_count = conn.execute("SELECT count(*) FROM notes").fetchone()[0]
+        cards_rows = conn.execute("SELECT ivl, factor FROM cards").fetchall()
+        assert notes_count == len(cards)
+        assert all(ivl >= 1 and factor >= 1300 for ivl, factor in cards_rows)
+    finally:
+        conn.close()
+
+
+def test_markdown_quiz_runner_and_cli(tmp_path: Path, monkeypatch, capsys):
+    notes = tmp_path / "lecture.txt"
+    notes.write_text(SAMPLE_TEXT, encoding="utf-8")
+    quiz_md = tmp_path / "quiz.md"
+    apkg_file = tmp_path / "cards.apkg"
+
+    questions = MCQGenerator.generate_questions(SAMPLE_TEXT, count=3)
+    expected = ",".join(chr(65 + q.correct_idx) for q in questions)
+
+    monkeypatch.setattr(
+        "sys.argv",
+        ["studyghost", "quiz", str(notes), "-n", "3", "--answers", expected, "--export-md", str(quiz_md)],
+    )
+    cli_main()
+    out = capsys.readouterr().out
+    assert "Score: 3/3 (100.0%)" in out
+    assert quiz_md.exists() and "## Answer Key" in quiz_md.read_text(encoding="utf-8")
+
+    monkeypatch.setattr("sys.argv", ["studyghost", "cards", str(notes), "--apkg", str(apkg_file)])
+    cli_main()
+    assert apkg_file.exists()

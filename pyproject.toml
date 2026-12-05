@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "studyghost"
-version = "0.1.0"
+version = "1.1.0"
 description = "Ghostwrite 1-page condensed cheatsheets, Anki flashcards, and MCQ mock exams from messy lecture notes."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -15,3 +15,7 @@ dependencies = [
 
 [project.scripts]
 studyghost = "studyghost.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

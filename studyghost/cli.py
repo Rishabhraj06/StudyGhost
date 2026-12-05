@@ -31,6 +31,16 @@ def main():
     fc_parser = subparsers.add_parser("cards", help="Generate Anki-compatible flashcards")
     fc_parser.add_argument("file", help="Path to study file")
     fc_parser.add_argument("-o", "--output", help="Optional output TSV file")
+    fc_parser.add_argument("--apkg", help="Export native Anki .apkg deck with SM-2 scheduling")
+    fc_parser.add_argument("--deck", default="StudyGhost Deck", help="Deck name for .apkg export")
+    fc_parser.add_argument("--sm2", action="store_true", help="Include SM-2 spaced-repetition metadata in TSV")
+
+    # quiz command
+    quiz_parser = subparsers.add_parser("quiz", help="Interactive or scripted Markdown quiz runner")
+    quiz_parser.add_argument("file", help="Path to study file")
+    quiz_parser.add_argument("-n", "--count", type=int, default=5, help="Number of questions")
+    quiz_parser.add_argument("--answers", help="Comma-separated answers for scripted grading (e.g. A,C,B)")
+    quiz_parser.add_argument("--export-md", help="Write clean Markdown quiz & answer key to file")
 
     args = parser.parse_args()
 
@@ -68,14 +78,42 @@ def main():
             print(f"   -> [Answer]: {q.explanation}")
         print("=" * 60)
 
+    elif args.command == "quiz":
+        questions = MCQGenerator.generate_questions(text, count=args.count)
+        if args.export_md:
+            md = MCQGenerator.to_markdown(questions, title=f"StudyGhost Quiz: {Path(args.file).stem}")
+            Path(args.export_md).write_text(md, encoding="utf-8")
+            print(f"[StudyGhost] Exported Markdown quiz -> {args.export_md}")
+
+        if args.answers is not None:
+            responses = [a.strip() for a in args.answers.split(",")]
+        elif not args.export_md:
+            responses = []
+            for q in questions:
+                print(f"\n{q.prompt}")
+                for opt in q.options:
+                    print(f"  {opt}")
+                responses.append(input("Your answer (A/B/C/D): "))
+        else:
+            return
+
+        graded = MCQGenerator.grade_answers(questions, responses)
+        print(f"\nScore: {graded['score']}/{graded['total']} ({graded['percent']}%)")
+        for d in graded["details"]:
+            mark = "OK" if d["correct"] else f"MISS (expected {d['expected']})"
+            print(f"  Q{d['id']}: {d['given']} -> {mark}")
+
     elif args.command == "cards":
         cards = FlashcardEngine.generate(text)
-        tsv = FlashcardEngine.to_tsv(cards)
+        if args.apkg:
+            deck_path = FlashcardEngine.to_apkg(cards, Path(args.apkg), deck_name=args.deck)
+            print(f"[StudyGhost] Exported {len(cards)} SM-2 Anki cards to {deck_path}")
+        tsv = FlashcardEngine.to_tsv(cards, include_sm2=args.sm2)
         if args.output:
             with open(args.output, "w", encoding="utf-8") as f:
                 f.write(tsv)
             print(f"[StudyGhost] Saved {len(cards)} Anki cards to {args.output}")
-        else:
+        elif not args.apkg:
             print(f"Generated {len(cards)} flashcards (Anki TSV format):\n")
             print(tsv)
 

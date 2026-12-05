@@ -50,3 +50,34 @@ class MCQGenerator:
             ))
 
         return questions
+
+    @classmethod
+    def to_markdown(cls, questions: List[Question], title: str = "StudyGhost Practice Quiz") -> str:
+        """Render questions and collapsible/trailing answer key in clean Markdown."""
+        lines = [f"# {title}", ""]
+        for q in questions:
+            lines.append(f"### {q.prompt}")
+            for opt in q.options:
+                lines.append(f"- {opt}")
+            lines.append("")
+        lines.extend(["---", "## Answer Key", ""])
+        for q in questions:
+            ans_letter = chr(65 + q.correct_idx)
+            lines.append(f"- **Q{q.id}:** `{ans_letter}` — {q.explanation}")
+        return "\n".join(lines) + "\n"
+
+    @classmethod
+    def grade_answers(cls, questions: List[Question], responses: List[str]) -> dict:
+        """Grade user answers (letters A/B/C/D) against generated questions."""
+        correct = 0
+        details = []
+        for idx, q in enumerate(questions):
+            expected = chr(65 + q.correct_idx)
+            given = responses[idx].strip().upper()[:1] if idx < len(responses) else ""
+            is_right = given == expected
+            if is_right:
+                correct += 1
+            details.append({"id": q.id, "given": given or "-", "expected": expected, "correct": is_right, "explanation": q.explanation})
+        total = len(questions)
+        pct = round((correct / total) * 100.0, 1) if total else 0.0
+        return {"score": correct, "total": total, "percent": pct, "details": details}
